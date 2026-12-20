@@ -1,0 +1,55 @@
+\chapter{Performances et optimisation}
+\label{chap:performances}
+
+\section{Remplissage avec Faker}
+
+Le script \texttt{seed.py} remplit la base avec des données fictives réalistes générées par Faker~\cite{faker} (noms et phrases en français), par lots de 1\,000 lignes, via le router.
+
+\begin{table}[H]
+\centering
+\caption{Vitesse d'insertion (avant optimisation)}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Table} & \textbf{Lignes} & \textbf{Temps} & \textbf{Vitesse} \\
+\midrule
+users & 1\,000 & 0,2 s & 4\,627 lignes/s \\
+boards & 3\,000 & 1,1 s & 2\,612 lignes/s \\
+board\_columns & 9\,000 & 2,3 s & 3\,983 lignes/s \\
+cards & 60\,000 & 11,2 s & 5\,358 lignes/s \\
+card\_ledger & 240\,000 & 188,2 s & \textbf{1\,275 lignes/s} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'historique s'écrit environ quatre fois plus lentement : chaque ligne passe par le trigger (verrou sur \texttt{ledger\_head}, calcul SHA-256), et le verrou fait passer les insertions une par une. C'est le prix d'une chaîne sans rupture. Après le remplissage, les trois nœuds contenaient exactement les mêmes lignes (environ 130~Mo chacun).
+
+\section{Étude des requêtes}
+
+Nous avons mesuré la médiane de 30 exécutions des requêtes réelles de l'application, avec leur plan \texttt{EXPLAIN}. Les écrans de l'application restent autour d'\textbf{une milliseconde} grâce aux index (clés étrangères et \texttt{idx\_cards\_column\_order}). Trois points posaient problème : deux rapports qui parcouraient des tables entières, et la vérification de l'historique (11,9~s en base, 17~s via l'API).
+
+\section{Optimisations et résultats}
+
+\begin{table}[H]
+\centering
+\caption{Optimisations et mesures avant/après}
+\label{tab:optim}
+\begin{tabularx}{\linewidth}{@{}LLrr@{}}
+\toprule
+\textbf{Changement} & \textbf{Requête} & \textbf{Avant} & \textbf{Après} \\
+\midrule
+Index \texttt{idx\_ledger\_action} & actions par type & 96--409 ms & 42 ms \\
+Index couvrant \texttt{(column\_id, assignee\_id)} & charge par utilisateur & 48--53 ms & 30 ms \\
+Index sur \texttt{board\_columns.name} (essai) & charge par utilisateur & 50 ms & 66 ms \\
+Vérification rapide par point de contrôle & bouton Verify & 12--17 s & 60--90 ms \\
+\texttt{LAZY} + \texttt{@EntityGraph} (Hibernate) & ouvrir un tableau & 17 requêtes, 0,14 s & 3 requêtes, 0,045 s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Un index qui ralentit.} L'index sur le nom des colonnes a rendu la requête \emph{plus lente} : il n'y a que trois valeurs différentes (\emph{To Do}, \emph{In Progress}, \emph{Done}), l'index filtre donc trop peu. Nous l'avons retiré. Un index n'est utile que s'il est sélectif.
+
+\paragraph{Le problème N+1.} Les relations JPA chargées par défaut (\emph{eager}) faisaient exécuter à Hibernate une requête par carte pour sa colonne et son utilisateur~\cite{hibernate-n1}. Les relations sont passées en chargement différé (\texttt{LAZY}) et chaque requête déclare, avec \texttt{@EntityGraph}, les données dont elle a besoin : une seule requête avec jointure les ramène.
+
+\paragraph{La vérification rapide.} Chaque vérification réussie enregistre un point de contrôle ; le mode rapide ne recalcule que les lignes ajoutées depuis. Le compromis : une modification d'une ligne \emph{ancienne} n'est détectée que par la vérification complète, toujours disponible.
+
+\aretenir{Optimiser, c'est mesurer d'abord : chaque changement a été gardé ou retiré selon les mesures, y compris l'index qui ralentissait.}

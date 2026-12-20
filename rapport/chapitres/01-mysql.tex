@@ -1,0 +1,308 @@
+\chapter{Présentation de MySQL}
+\label{chap:mysql}
+
+Ce chapitre présente MySQL : son histoire, ses éditions, les entreprises qui l'utilisent, son architecture interne et ce qui le distingue. Il se termine par deux comparaisons demandées par le cahier des charges : MySQL face à Oracle Database, puis un déploiement sur nos propres machines face à un service cloud.
+
+\section{Historique}
+
+MySQL a été créé par la société suédoise \textbf{MySQL AB}, fondée par David Axmark, Allan Larsson et Michael « Monty » Widenius. Le développement a commencé en 1994 et la première version est parue le 23~mai~1995~\cite{wiki-mysql}. Le nom vient de « My », le prénom de la fille de Widenius, et de SQL.
+
+\begin{table}[H]
+\centering
+\caption{Les grandes étapes de MySQL}
+\label{tab:historique}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Année} & \textbf{Événement} \\
+\midrule
+1995 & Première version publique de MySQL par MySQL AB \\
+2000 & MySQL passe sous licence libre GPL \\
+2008 & Sun Microsystems rachète MySQL AB (environ 1~milliard de dollars) \\
+2010 & Oracle rachète Sun, et donc MySQL ; Monty Widenius crée le fork MariaDB \\
+2018 & MySQL 8.0 : dictionnaire de données transactionnel, fonctions de fenêtrage, CTE, rôles \\
+2024 & MySQL 8.4, première version « LTS » du nouveau modèle de versions \\
+2026 & Branches LTS (8.4) et Innovation (9.x) maintenues en parallèle \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le rachat par Oracle, éditeur de la base commerciale la plus répandue, a inquiété une partie de la communauté et a donné naissance à MariaDB. MySQL est pourtant resté libre, et Oracle continue de le développer activement~\cite{mysql-about}.
+
+\section{Éditions et licences}
+
+MySQL est distribué sous une \textbf{double licence} : la licence libre GNU GPL version~2, ou une licence commerciale pour les entreprises qui veulent l'intégrer dans un logiciel propriétaire sans publier leur code~\cite{wiki-mysql}.
+
+\begin{table}[H]
+\centering
+\caption{Les principales éditions de MySQL}
+\label{tab:editions}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Édition} & \textbf{Contenu} \\
+\midrule
+Community Server & Le serveur libre et gratuit (GPLv2), utilisé dans ce projet. Il comprend InnoDB, la réplication, Group Replication, InnoDB Cluster, MySQL Router et MySQL Shell. \\
+Enterprise Edition & Abonnement commercial : support 24~h/24, sauvegarde à chaud « MySQL Enterprise Backup », audit, pare-feu SQL, chiffrement transparent des données (TDE), masquage des données, pool de threads, authentification PAM et Active Directory~\cite{mysql-enterprise}. \\
+Standard et Classic & Éditions commerciales plus limitées, destinées aux éditeurs de logiciels~\cite{mysql-products}. \\
+NDB Cluster & Moteur distribué en mémoire, pour les télécoms et les applications temps réel. \\
+HeatWave & Service cloud d'Oracle qui ajoute à MySQL l'analytique, l'apprentissage automatique et l'IA générative~\cite{mysql-products}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Plusieurs fonctionnalités de l'édition Enterprise ont un équivalent libre. Par exemple, nous avons remplacé MySQL Enterprise Backup par \textbf{Percona XtraBackup}, un outil libre qui fait lui aussi des sauvegardes à chaud et incrémentales (chapitre~\ref{chap:sauvegardes}).
+
+\section{Modèle de versions : LTS et Innovation}
+
+Depuis 2023, MySQL suit deux branches~\cite{mysql-releases} :
+
+\begin{itemize}
+  \item \textbf{LTS} (Long-Term Support) : seulement des corrections, aucune fonctionnalité retirée en cours de vie. Elles suivent la politique Oracle Lifetime Support : 5~ans de support « premier » puis 3~ans de support étendu. \textbf{MySQL 8.4 est une version LTS.}
+  \item \textbf{Innovation} (9.x) : les nouveautés arrivent ici en premier ; chaque version est supportée jusqu'à la suivante.
+\end{itemize}
+
+Nous avons choisi \textbf{MySQL 8.4 LTS} : pour une base de production, la stabilité prime sur les dernières nouveautés. La migration se fait d'une LTS à la suivante (par exemple 8.4 vers 9.7), sans en sauter une~\cite{mysql-releases}.
+
+\section{Popularité et cas d'usage}
+
+\subsection{Popularité}
+
+Le classement DB-Engines mesure la popularité des SGBD à partir des recherches web, des offres d'emploi, des questions techniques et des mentions sur les réseaux sociaux. En décembre~2026, MySQL est \textbf{deuxième} sur 442 systèmes, derrière Oracle~\cite{dbengines}.
+
+\begin{table}[H]
+\centering
+\caption{Classement DB-Engines, décembre 2026~\cite{dbengines}}
+\label{tab:dbengines}
+\begin{tabular}{@{}clr@{}}
+\toprule
+\textbf{Rang} & \textbf{SGBD} & \textbf{Score} \\
+\midrule
+1 & Oracle & 1068,77 \\
+\textbf{2} & \textbf{MySQL} & \textbf{812,88} \\
+3 & Microsoft SQL Server & 689,65 \\
+4 & PostgreSQL & 689,23 \\
+5 & MongoDB & 366,21 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Entreprises qui utilisent MySQL}
+
+MySQL fait tourner certains des plus grands services du web :
+
+\begin{itemize}
+  \item \textbf{Meta (Facebook)} gère « plusieurs pétaoctets » de données avec MySQL. Pour réduire le stockage, ses ingénieurs ont développé \emph{MyRocks}, un moteur de stockage MySQL fondé sur RocksDB, qui utilise 50~\% d'espace de moins qu'InnoDB compressé sur leur base des utilisateurs~\cite{fb-myrocks}.
+  \item \textbf{GitHub} utilise MySQL comme base principale pour tout ce qui n'est pas Git (comptes, dépôts, tickets, pull requests). Son article sur la haute disponibilité décrit des clusters primaire-répliques avec une bascule automatique~\cite{github-mysql}.
+  \item \textbf{Uber} a fait de MySQL la couche de stockage de ses systèmes ; un de ses ingénieurs explique que ce choix leur a permis de « construire très vite un système robuste »~\cite{mysql-uber}.
+  \item \textbf{YouTube, Twitter, Yahoo!, Spotify, Square, Box, la BBC, Nokia} figurent aussi parmi les utilisateurs cités par MySQL~\cite{mysql-about,mysql-customers}.
+\end{itemize}
+
+Ces exemples montrent les points forts de MySQL : des lectures très rapides, une réplication éprouvée, un coût de licence nul, et un vaste écosystème d'outils. On le retrouve surtout dans les applications web, le commerce électronique, les réseaux sociaux et les services SaaS.
+
+\section{Architecture interne}
+\label{sec:architecture}
+
+\subsection{Une architecture en couches}
+
+Un serveur MySQL est un seul processus, \texttt{mysqld}, organisé en couches (figure~\ref{fig:archi-mysql}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  couche/.style={draw=bleu,fill=bleuclair,rounded corners,minimum width=12cm,minimum height=0.9cm,align=center,font=\small},
+  moteur/.style={draw=bleu,fill=white,rounded corners,minimum width=2.6cm,minimum height=0.8cm,align=center,font=\small},
+  fleche/.style={-{Stealth},thick,bleu}]
+  \node[couche,fill=gris] (clients) {Clients : client \texttt{mysql}, Connector/J (Java), mysql-connector-python, MySQL Router\dots};
+  \node[couche,below=0.4cm of clients] (conn) {\textbf{Gestion des connexions} : authentification, TLS, un thread par connexion};
+  \node[couche,below=0.4cm of conn] (sql) {\textbf{Couche SQL} : analyseur (parser), optimiseur, exécuteur, dictionnaire de données};
+  \node[couche,below=0.4cm of sql] (api) {\textbf{API des moteurs de stockage} (architecture « enfichable »)};
+  \node[moteur,below=0.5cm of api,xshift=-4.5cm] (innodb) {\textbf{InnoDB}\\(par défaut)};
+  \node[moteur,right=0.4cm of innodb] (myisam) {MyISAM};
+  \node[moteur,right=0.4cm of myisam] (memory) {MEMORY};
+  \node[moteur,right=0.4cm of memory] (autres) {NDB, CSV\dots};
+  \node[couche,below=0.5cm of innodb.south west,anchor=north west,fill=gris] (disque) {Fichiers : tablespaces \texttt{.ibd}, redo log, undo logs, binlog};
+  \draw[fleche] (clients) -- (conn);
+  \draw[fleche] (conn) -- (sql);
+  \draw[fleche] (sql) -- (api);
+  \draw[fleche] (api.south -| innodb) -- (innodb);
+  \draw[fleche] (api.south -| myisam) -- (myisam);
+  \draw[fleche] (api.south -| memory) -- (memory);
+  \draw[fleche] (api.south -| autres) -- (autres);
+  \draw[fleche] (innodb) -- (innodb |- disque.north);
+\end{tikzpicture}
+\caption{Architecture en couches d'un serveur MySQL}
+\label{fig:archi-mysql}
+\end{figure}
+
+\begin{itemize}
+  \item La \textbf{gestion des connexions} vérifie l'identité du client (mot de passe, certificat), négocie le chiffrement TLS et attribue un thread à chaque connexion.
+  \item La \textbf{couche SQL} analyse la requête, choisit le meilleur plan d'exécution (quel index utiliser, dans quel ordre joindre les tables) et l'exécute. C'est elle que l'on observe avec \texttt{EXPLAIN}.
+  \item L'\textbf{API des moteurs de stockage} sépare le « quoi » du « comment » : la couche SQL demande des lignes, et un moteur de stockage se charge des lectures et écritures réelles sur le disque~\cite{mysql-pluggable}. Chaque table peut utiliser un moteur différent.
+\end{itemize}
+
+\subsection{Le moteur InnoDB}
+
+InnoDB est le moteur par défaut, et le seul utilisé dans notre projet (les autres sont même désactivés sur le cluster, car la Group Replication exige InnoDB). Il apporte les transactions ACID, le verrouillage au niveau des lignes, les clés étrangères et la reprise après un crash. Son architecture se divise en structures en mémoire et structures sur disque~\cite{mysql-innodb-archi} :
+
+\begin{table}[H]
+\centering
+\caption{Les structures d'InnoDB}
+\label{tab:innodb}
+\begin{tabularx}{\linewidth}{@{}llL@{}}
+\toprule
+& \textbf{Structure} & \textbf{Rôle} \\
+\midrule
+\textbf{Mémoire} & Buffer pool & Cache des pages de données et d'index ; la plupart des lectures sont servies depuis la mémoire \\
+& Change buffer & Retarde les mises à jour des index secondaires dont les pages ne sont pas en mémoire \\
+& Adaptive hash index & Index de hachage construit automatiquement pour les pages très consultées \\
+& Log buffer & Tampon du redo log avant écriture sur le disque \\
+\midrule
+\textbf{Disque} & Tablespaces & Système (\texttt{ibdata1}), un fichier \texttt{.ibd} par table, tables temporaires \\
+& Redo log & Journal des modifications, rejoué après un crash (durabilité) \\
+& Undo logs & Anciennes versions des lignes : annulation (rollback) et lectures cohérentes (MVCC) \\
+& Doublewrite buffer & Copie de sécurité des pages avant écriture, contre les pages à moitié écrites \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Processus, fichiers de configuration et fichiers de données}
+
+Nous avons observé ces éléments sur une instance réelle (détails au chapitre~\ref{chap:prise-en-main}) :
+
+\begin{itemize}
+  \item \textbf{Processus} : un seul processus \texttt{mysqld}. À l'intérieur, des threads spécialisés : lecture et écriture des pages (\texttt{io\_read\_thread}, \texttt{io\_write\_thread}), écriture des pages modifiées (\texttt{page\_flush\_coordinator\_thread}), écriture du redo log, purge des anciennes versions de lignes.
+  \item \textbf{Configuration} : lue dans \texttt{/etc/my.cnf}, puis \texttt{/etc/mysql/my.cnf}, \texttt{/usr/etc/my.cnf} et \texttt{\textasciitilde/.my.cnf}, ou passée en options de démarrage. Les réglages faits avec \texttt{SET PERSIST} sont enregistrés dans \texttt{mysqld-auto.cnf}.
+  \item \textbf{Données} : dans \texttt{/var/lib/mysql} : \texttt{ibdata1}, \texttt{mysql.ibd} (le dictionnaire de données), un dossier par base avec un \texttt{.ibd} par table, \texttt{\#innodb\_redo/}, \texttt{undo\_001} et \texttt{undo\_002}, le journal binaire \texttt{binlog.*}, l'identifiant unique du serveur (\texttt{auto.cnf}) et des certificats TLS générés automatiquement.
+\end{itemize}
+
+\section{Particularités de MySQL}
+
+\begin{itemize}
+  \item \textbf{Moteurs de stockage enfichables} : choisir le moteur adapté à chaque table (InnoDB pour les transactions, MEMORY pour du cache, MyRocks chez Meta pour économiser l'espace).
+  \item \textbf{Réplication intégrée et éprouvée} : asynchrone, semi-synchrone, et \textbf{Group Replication}, qui assure la haute disponibilité sans licence payante. MySQL Shell et MySQL Router l'emballent dans une solution complète, \textbf{InnoDB Cluster}~\cite{mysql-innodb-cluster}.
+  \item \textbf{Simplicité} : installation en une commande, configuration par défaut raisonnable, nombreux outils graphiques (MySQL Workbench, DBeaver, phpMyAdmin).
+  \item \textbf{Type JSON natif}, avec fonctions et index sur des champs JSON via des colonnes générées : MySQL peut servir de base documentaire.
+  \item \textbf{Écosystème} : connecteurs officiels pour tous les langages, compatibilité avec les grands frameworks, offres cloud de tous les fournisseurs.
+  \item \textbf{Coût} : l'édition Community est gratuite, même en production.
+\end{itemize}
+
+\section{Comparaison avec Oracle Database}
+\label{sec:oracle}
+
+Oracle Database est la référence des bases commerciales, mais son prix la rend difficile d'accès pour les startups et les petites entreprises. Nous avons comparé les deux systèmes, en théorie et en pratique : la première version de notre projet utilisait Oracle Database 23ai Free, et nous l'avons gardée pour comparaison dans le dossier \texttt{oracle-demo/}.
+
+\subsection{Coût}
+
+Le tableau~\ref{tab:prix-oracle} reprend les prix catalogue d'Oracle Database, publiés dans l'\emph{Oracle Technology Global Price List} du 15~septembre~2026~\cite{oracle-prices}. Une licence « processeur » s'applique à chaque processeur du serveur (après un facteur de cœurs défini par Oracle) ; le support annuel représente environ 22~\% du prix de la licence.
+
+\begin{table}[H]
+\centering
+\caption{Prix catalogue d'Oracle Database en dollars US (15 septembre 2026)~\cite{oracle-prices}}
+\label{tab:prix-oracle}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Produit} & \textbf{Licence par processeur} & \textbf{Support annuel} \\
+\midrule
+Standard Edition 2 & 17 500 & 3 850 \\
+Enterprise Edition & 47 500 & 10 450 \\
+\multicolumn{3}{@{}l}{\emph{Options de l'Enterprise Edition :}} \\
+\quad Real Application Clusters (RAC) & 23 000 & 5 060 \\
+\quad Active Data Guard & 11 500 & 2 530 \\
+\quad Partitioning & 11 500 & 2 530 \\
+\midrule
+MySQL Community Server & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Exemple.} Notre cluster de trois serveurs, transposé en Oracle Enterprise Edition avec RAC, et en comptant pour simplifier une licence processeur par serveur, coûterait $3 \times (47\,500 + 23\,000) = 211\,500$~\$ de licences, puis $3 \times (10\,450 + 5\,060) = 46\,530$~\$ de support chaque année. Avec MySQL Community, la même architecture ne coûte rien en licences.
+
+L'édition gratuite \emph{Oracle Database Free}, que nous avons utilisée au départ, est limitée à 2~processeurs, 2~Go de mémoire et 12~Go de données utilisateur~\cite{oracle-free}, et n'inclut pas RAC : elle convient à l'apprentissage, pas à la production.
+
+\subsection{Fonctionnalités}
+
+\begin{table}[H]
+\centering
+\caption{MySQL 8.4 Community face à Oracle Database}
+\label{tab:mysql-oracle}
+\begin{tabularx}{\linewidth}{@{}lLL@{}}
+\toprule
+\textbf{Critère} & \textbf{MySQL 8.4 Community} & \textbf{Oracle Database} \\
+\midrule
+Licence & Libre (GPLv2), gratuite & Commerciale, par processeur ou par utilisateur \\
+Haute disponibilité & Group Replication / InnoDB Cluster, inclus & RAC et Active Data Guard, options payantes \\
+Partitionnement & Inclus (InnoDB)~\cite{mysql-partitioning} & Option payante \\
+Langage procédural & Procédures et triggers SQL simples & PL/SQL, très riche (paquets, types) \\
+Vues matérialisées & Non natives & Oui \\
+Historique infalsifiable & À construire (triggers, hachage) & Natif : tables blockchain \\
+Administration & Simple, peu de paramètres & Riche mais complexe (DBA spécialisé) \\
+Charges très lourdes & Très bon en lecture ; écritures limitées par un seul primaire & Excellent, y compris en écriture (RAC) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Une comparaison concrète : l'historique infalsifiable}
+
+Notre application doit garder un historique que personne ne peut modifier. Nous l'avons réalisé avec les deux systèmes :
+
+\begin{itemize}
+  \item Avec \textbf{Oracle}, une seule instruction suffit : \texttt{CREATE BLOCKCHAIN TABLE}. Oracle chaîne lui-même chaque ligne à la précédente avec un hash SHA2-512 stocké dans des colonnes cachées, interdit les \texttt{UPDATE} (erreur \texttt{ORA-05715}) et fournit \texttt{DBMS\_BLOCKCHAIN\_TABLE.VERIFY\_ROWS} pour vérifier la chaîne.
+  \item Avec \textbf{MySQL}, nous avons dû la construire : une fonction de hachage SHA-256, un trigger qui chaîne chaque nouvelle ligne, deux triggers qui refusent les modifications et suppressions, et une procédure stockée de vérification (section~\ref{sec:historique}).
+\end{itemize}
+
+\aretenir{Oracle offre davantage de fonctionnalités « prêtes à l'emploi » et tient mieux les très fortes charges en écriture, mais à un coût très élevé. MySQL couvre l'essentiel des besoins d'une application web, haute disponibilité comprise, gratuitement ; ce qui manque peut souvent se construire, comme notre historique infalsifiable.}
+
+\section{Déploiement : sur site ou dans le cloud}
+\label{sec:cloud}
+
+Une base MySQL peut être déployée de trois façons :
+
+\begin{enumerate}
+  \item \textbf{Sur site (on-premise)} : sur nos propres serveurs physiques. C'est ce que nous avons fait, avec Docker.
+  \item \textbf{Sur une machine virtuelle cloud} (par exemple Amazon EC2) : le fournisseur gère le matériel, nous gérons MySQL (installation, mises à jour, sauvegardes, haute disponibilité).
+  \item \textbf{En service managé} (Amazon RDS for MySQL, Amazon Aurora MySQL, Azure Database for MySQL, Google Cloud SQL) : le fournisseur gère aussi MySQL ; nous ne gérons que les données et les requêtes.
+\end{enumerate}
+
+\subsection{Amazon Aurora}
+
+Aurora est une base compatible MySQL réécrite par AWS. Sa particularité est sa couche de stockage distribuée~\cite{aws-aurora,aws-aurora-faq} :
+
+\begin{itemize}
+  \item le volume est découpé en segments de 10~Go, \textbf{copiés six fois sur trois zones de disponibilité} ; la perte de deux copies n'empêche pas les écritures ;
+  \item le stockage grandit automatiquement jusqu'à 256~Tio ;
+  \item une bascule se termine « généralement en moins de 30~secondes » ;
+  \item jusqu'à 15 réplicas en lecture avec un retard de quelques millisecondes ;
+  \item AWS annonce jusqu'à 6~fois le débit de MySQL standard et 99,99~\% de disponibilité dans une région.
+\end{itemize}
+
+\subsection{Exemple de coût dans le cloud}
+
+Google Cloud SQL publie un prix à l'heure par processeur virtuel et par gigaoctet de mémoire. Pour la région de l'Iowa (édition Enterprise)~\cite{gcp-sql} : 0,0413~\$ par vCPU et par heure, 0,007~\$ par Gio de mémoire et par heure, prix doublés en haute disponibilité, et 0,000232877~\$ par Gio de stockage SSD et par heure. Pour une base de 2~vCPU et 8~Gio de mémoire en haute disponibilité, avec 100~Gio de stockage, sur un mois de 730~heures :
+
+\[
+\underbrace{(2 \times 0{,}0826 + 8 \times 0{,}014) \times 730}_{\text{calcul en HA}} + \underbrace{100 \times 0{,}000232877 \times 730}_{\text{stockage}} \approx 202{,}4 + 17{,}0 \approx 219~\$ \text{ par mois}
+\]
+
+soit environ 2~600~\$ par an, sans compter les sauvegardes, le trafic sortant et le stockage de la réplique.
+
+\subsection{Comparaison}
+
+\begin{table}[H]
+\centering
+\caption{Sur site, machine virtuelle ou service managé}
+\label{tab:cloud}
+\begin{tabularx}{\linewidth}{@{}lLLL@{}}
+\toprule
+\textbf{Critère} & \textbf{Sur site} & \textbf{VM cloud} & \textbf{Service managé} \\
+\midrule
+Coût de départ & Achat du matériel & Nul & Nul \\
+Coût récurrent & Électricité, salle, personnel & Prix de la VM & Le plus élevé (service inclus) \\
+Mise en place & Longue & Moyenne & Quelques minutes \\
+Maintenance & Tout à notre charge & MySQL à notre charge & Gérée par le fournisseur \\
+Haute disponibilité & À construire (notre cluster) & À construire & Une option à cocher \\
+Performance & Prévisible, pas de voisins & Dépend du type de VM & Très bonne (Aurora) \\
+Contrôle, conformité & Total, données sur place & Partiel & Le plus faible \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le service managé convient aux équipes qui veulent se concentrer sur leur application. Le déploiement sur site ou sur VM reste intéressant quand les données ne doivent pas quitter l'entreprise, quand la charge est stable et élevée (le coût du cloud grandit avec l'usage), ou, comme ici, pour \textbf{apprendre ce que le service managé cache} : c'est exactement ce que les chapitres suivants mettent en pratique.

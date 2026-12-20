@@ -1,0 +1,91 @@
+% ---------------------------------------------------------- langue et polices
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+
+% ---------------------------------------------------------- mise en page
+\usepackage[a4paper,margin=2.5cm,headheight=15pt]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+
+% ---------------------------------------------------------- tableaux, figures, couleurs
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc,babel}  % babel : compatibilité avec le français
+
+\definecolor{bleu}{HTML}{1F4E79}
+\definecolor{bleuclair}{HTML}{DCE6F2}
+\definecolor{vert}{HTML}{2E7D32}
+\definecolor{rouge}{HTML}{C62828}
+\definecolor{gris}{HTML}{F2F2F2}
+\definecolor{grisfonce}{HTML}{555555}
+
+% Colonnes de tableau qui passent à la ligne
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+
+% ---------------------------------------------------------- code source
+\usepackage{listings}
+\lstdefinelanguage{yaml}{keywords={true,false,null},sensitive=false,comment=[l]{\#},morestring=[b]"}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{gris},
+  frame=single, rulecolor=\color{black!20},
+  keywordstyle=\color{bleu}\bfseries,
+  commentstyle=\color{vert}\itshape,
+  stringstyle=\color{rouge},
+  breaklines=true, breakatwhitespace=true,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=8pt, belowskip=8pt,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {à}{{\`a}}1 {â}{{\^a}}1 {ù}{{\`u}}1
+           {û}{{\^u}}1 {ô}{{\^o}}1 {î}{{\^i}}1 {ç}{{\c c}}1 {É}{{\'E}}1 {À}{{\`A}}1
+           {œ}{{\oe}}1 {«}{{\guillemotleft}}1 {»}{{\guillemotright}}1 {→}{{$\rightarrow$}}1
+           {─}{{-}}1 {│}{{|}}1 {├}{{+}}1 {└}{{+}}1 {▶}{{>}}1 {≈}{{$\approx$}}1
+}
+\renewcommand{\lstlistingname}{Listing}
+\renewcommand{\lstlistlistingname}{Liste des listings}
+
+% ---------------------------------------------------------- titres de chapitres
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{bleu}}
+  {\large\chaptertitlename\ \thechapter}{8pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-20pt}{24pt}
+\titleformat{\section}{\normalfont\Large\bfseries\color{bleu}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{0.8em}{}
+
+% ---------------------------------------------------------- en-têtes et pieds de page
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{grisfonce}Projet ABD -- MySQL 8.4}
+\fancyhead[R]{\small\color{grisfonce}\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------------------------------------------------------- encadrés
+\newcommand{\encadre}[2]{%
+  \begin{center}\begin{tikzpicture}
+    \node[draw=#1,fill=#1!6,rounded corners,inner sep=8pt,text width=0.92\linewidth]{#2};
+  \end{tikzpicture}\end{center}}
+\newcommand{\aretenir}[1]{\encadre{bleu}{\textbf{À retenir.} #1}}
+
+% ---------------------------------------------------------- liens (en dernier)
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\urlstyle{same}

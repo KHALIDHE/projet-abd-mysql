@@ -1,0 +1,17 @@
+\chapter*{Introduction générale}
+\addcontentsline{toc}{chapter}{Introduction générale}
+\markboth{Introduction générale}{}
+
+Les bases de données sont la pierre angulaire des systèmes d'information : toutes les données d'une entreprise y sont stockées, et leur intégrité, leur sécurité et leur performance conditionnent le bon fonctionnement de l'ensemble. Même si la plupart des systèmes relationnels partagent le langage SQL, chacun possède une architecture, des extensions et des outils qui lui sont propres. Le choix d'un système, puis sa bonne administration, sont donc des décisions techniques importantes.
+
+Dans le cadre du cours d'administration des bases de données, notre groupe a étudié \textbf{MySQL}, le deuxième système de gestion de bases de données le plus populaire au monde selon le classement DB-Engines~\cite{dbengines}. MySQL est connu pour sa simplicité et sa gratuité ; la question que nous nous sommes posée est la suivante : \emph{MySQL, dans sa version libre, permet-il de construire une base de données à la fois sûre, hautement disponible, sauvegardée et performante, au service d'une vraie application ?}
+
+Pour y répondre, nous avons suivi le cahier des charges du projet en trois temps :
+
+\begin{enumerate}
+  \item \textbf{Présentation de la base} (chapitre~\ref{chap:mysql}) : historique, cas d'usage réels, architecture interne, particularités, puis comparaison avec Oracle Database et avec les offres cloud.
+  \item \textbf{Prise en main} (chapitre~\ref{chap:prise-en-main}) : démarrage d'une instance unique, connexion, manipulation des données et tests des fonctionnalités propres à MySQL.
+  \item \textbf{Application pratique} (chapitres~\ref{chap:solution} à \ref{chap:performances}) : une application Kanban réelle sert de charge de travail ; nous lui construisons un cluster de trois nœuds, une politique de sécurité, des sauvegardes vers un stockage compatible S3, puis nous mesurons les performances, simulons des pannes et optimisons les requêtes.
+\end{enumerate}
+
+Tout le projet est automatisé avec Docker Compose et publié dans un dépôt Git : chaque résultat présenté dans ce rapport peut être reproduit avec les commandes données.

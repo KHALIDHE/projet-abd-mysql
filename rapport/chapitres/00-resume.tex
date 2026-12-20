@@ -1,0 +1,19 @@
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+
+Ce rapport présente l'étude du système de gestion de bases de données \textbf{MySQL 8.4}, attribué à notre groupe dans le cadre du cours d'administration des bases de données. Après une présentation de MySQL (historique, cas d'usage, architecture interne, particularités) et sa comparaison avec Oracle Database et avec les offres cloud comme Amazon Aurora, nous décrivons sa prise en main : démarrage d'une instance, connexion depuis le terminal et depuis un programme, manipulation des données et tests de ses fonctionnalités.
+
+La partie pratique met en place un \textbf{InnoDB Cluster} de trois nœuds avec Docker Compose, au service d'une application Kanban réelle (Spring Boot et React) dont l'historique est rendu infalsifiable par une chaîne de hachage construite avec des triggers et des procédures stockées. Nous y ajoutons une politique de sécurité fondée sur des rôles, des sauvegardes à chaud, à froid et incrémentales vers MinIO, un remplissage massif avec Faker, des simulations de panne mesurées par un client Python indépendant, et une optimisation des requêtes guidée par les mesures. Les résultats montrent une bascule automatique en 0,3~seconde après la perte du nœud primaire, des sauvegardes restaurées et vérifiées, et, après optimisation, un tableau qui s'ouvre trois fois plus vite et une vérification de l'historique qui passe de 12~secondes à moins de 0,1~seconde.
+
+\medskip
+\noindent\textbf{Mots-clés :} MySQL, InnoDB Cluster, Group Replication, haute disponibilité, sauvegarde, Percona XtraBackup, MinIO, optimisation, sécurité, Docker.
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+This report presents a study of the \textbf{MySQL 8.4} database management system, assigned to our group for the database administration course. After presenting MySQL (history, use cases, internal architecture, specific features) and comparing it with Oracle Database and with cloud offerings such as Amazon Aurora, we describe how to get started with it: starting an instance, connecting from the terminal and from a program, working with data and testing its features.
+
+The practical part deploys a three-node \textbf{InnoDB Cluster} with Docker Compose, serving a real Kanban application (Spring Boot and React) whose history is made tamper-evident by a hash chain built with triggers and stored procedures. We add a role-based security policy, hot, cold and incremental backups to MinIO, bulk seeding with Faker, failure simulations measured by an independent Python client, and measurement-driven query optimization. The results show an automatic failover in 0.3~seconds after losing the primary node, backups that were restored and verified, and, after optimization, a board that opens three times faster and a history check that drops from 12~seconds to less than 0.1~second.
+
+\medskip
+\noindent\textbf{Keywords:} MySQL, InnoDB Cluster, Group Replication, high availability, backup, Percona XtraBackup, MinIO, optimization, security, Docker.

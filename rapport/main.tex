@@ -1,0 +1,39 @@
+% =============================================================
+% Rapport du projet ABD : étude de MySQL 8.4
+% Compilation : pdflatex main.tex (deux fois, pour la table des matières)
+% Sur Overleaf : importer le dossier rapport/ et compiler main.tex avec pdfLaTeX.
+% =============================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+\input{preambule}
+
+\begin{document}
+
+\input{chapitres/00-garde}
+
+\pagenumbering{roman}
+\input{chapitres/00-remerciements}
+\input{chapitres/00-resume}
+
+\tableofcontents
+\listoffigures
+\listoftables
+\input{chapitres/00-abreviations}
+
+\cleardoublepage
+\pagenumbering{arabic}
+\input{chapitres/introduction}
+\input{chapitres/01-mysql}
+\input{chapitres/02-prise-en-main}
+\input{chapitres/03-solution}
+\input{chapitres/04-haute-disponibilite}
+\input{chapitres/05-sauvegardes}
+\input{chapitres/06-performances}
+\input{chapitres/conclusion}
+
+\input{chapitres/bibliographie}
+
+\appendix
+\input{chapitres/annexes}
+
+\end{document}

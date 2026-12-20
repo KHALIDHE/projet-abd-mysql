@@ -1,0 +1,238 @@
+\chapter{Architecture de la solution}
+\label{chap:solution}
+
+Pour étudier MySQL dans des conditions réalistes, nous lui avons donné une vraie charge de travail : une application Kanban complète. Ce chapitre présente l'architecture d'ensemble, le modèle de données, l'historique infalsifiable construit dans MySQL et la politique de sécurité.
+
+\section{Vue d'ensemble}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  bloc/.style={draw=bleu,fill=bleuclair,rounded corners,minimum width=3.1cm,minimum height=1cm,align=center,font=\small},
+  noeud/.style={draw=bleu,fill=white,rounded corners,minimum width=2.4cm,minimum height=1cm,align=center,font=\small},
+  annexe/.style={draw=grisfonce,fill=gris,rounded corners,minimum width=3.1cm,minimum height=1cm,align=center,font=\small},
+  fleche/.style={-{Stealth},thick,bleu}]
+  \node[bloc] (front) {Frontend\\React (port 5173)};
+  \node[bloc,right=1.2cm of front] (back) {Backend\\Spring Boot (8081)};
+  \node[bloc,right=1.2cm of back] (router) {MySQL Router\\(6446 / 6447)};
+  \node[noeud,below=1.4cm of router] (m2) {mysql2\\SECONDARY};
+  \node[noeud,left=0.5cm of m2] (m1) {mysql1\\PRIMARY};
+  \node[noeud,right=0.5cm of m2] (m3) {mysql3\\SECONDARY};
+  \node[annexe,below=1.4cm of m3,xshift=-1.6cm] (backup) {Service backup\\(XtraBackup)};
+  \node[annexe,left=1.2cm of backup] (minio) {MinIO\\(stockage S3)};
+  \node[annexe,below=1.4cm of m1,xshift=-2.6cm] (seed) {seed / failover-test\\(Python)};
+  \begin{scope}[on background layer]
+    \node[draw=bleu,dashed,rounded corners,fit=(m1)(m2)(m3),inner sep=10pt,label={[font=\small\color{bleu}]above left:InnoDB Cluster}] {};
+  \end{scope}
+  \draw[fleche] (front) -- node[above,font=\scriptsize]{HTTP + JWT} (back);
+  \draw[fleche] (back) -- node[above,font=\scriptsize]{JDBC + TLS} (router);
+  \draw[fleche] (router) -- (m1);
+  \draw[{Stealth}-{Stealth},thick,grisfonce] (m1) -- (m2);
+  \draw[{Stealth}-{Stealth},thick,grisfonce] (m2) -- (m3);
+  \draw[fleche] (m3) -- (backup);
+  \draw[fleche] (backup) -- (minio);
+  \draw[fleche] (seed) -| (router.south west);
+\end{tikzpicture}
+\caption{Architecture d'ensemble du projet (tout tourne dans Docker Compose)}
+\label{fig:architecture}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Les services Docker du projet}
+\label{tab:services}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Service} & \textbf{Rôle} \\
+\midrule
+\texttt{mysql1}, \texttt{mysql2}, \texttt{mysql3} & les trois nœuds MySQL 8.4 du cluster (chapitre~\ref{chap:ha}) \\
+\texttt{cluster-setup} & tâche ponctuelle qui crée ou répare le cluster avec MySQL Shell \\
+\texttt{router} & MySQL Router : une adresse fixe pour l'application, toujours dirigée vers le primaire \\
+\texttt{backend} & API REST Spring Boot 4 (Java 21) \\
+\texttt{frontend} & interface React servie par nginx \\
+\texttt{minio}, \texttt{backup} & stockage S3 et sauvegardes planifiées (chapitre~\ref{chap:sauvegardes}) \\
+\texttt{seed}, \texttt{failover-test} & outils Python : données Faker et tests de panne (chapitres~\ref{chap:ha} et \ref{chap:performances}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Une seule commande démarre l'ensemble : \texttt{docker compose up -d --build}. Le projet peut ainsi être déplacé sur un autre ordinateur sans rien installer d'autre que Docker.
+
+\section{L'application Kanban}
+
+L'application permet de créer un compte, de créer des tableaux à trois colonnes (\emph{To Do}, \emph{In Progress}, \emph{Done}), d'y ajouter des cartes, de les déplacer par glisser-déposer, de les assigner à un utilisateur et de les supprimer. Chaque action sur une carte est enregistrée dans un \textbf{historique}, consultable carte par carte, et un bouton \emph{Verify ledger} vérifie que cet historique n'a pas été falsifié.
+
+Le backend expose une API REST protégée par des jetons JWT ; les mots de passe des utilisateurs sont hachés avec BCrypt. Chaque action sur une carte modifie la table \texttt{cards} \textbf{et} ajoute une ligne à l'historique, dans la \textbf{même transaction} : soit les deux sont enregistrés, soit aucun.
+
+\section{Modèle de données}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  tbl/.style={draw=bleu,rounded corners,align=left,font=\scriptsize,inner sep=4pt,fill=white},
+  titre/.style={font=\small\bfseries\color{white}},
+  lien/.style={-{Stealth},thick,grisfonce}]
+  \node[tbl] (users) {\textbf{users}\\id (PK)\\username (unique)\\password\_hash\\created\_at};
+  \node[tbl,right=1.3cm of users] (boards) {\textbf{boards}\\id (PK)\\name\\owner\_id $\rightarrow$ users\\created\_at};
+  \node[tbl,right=1.3cm of boards] (cols) {\textbf{board\_columns}\\id (PK)\\board\_id $\rightarrow$ boards\\name\\sort\_order};
+  \node[tbl,below=1.2cm of cols] (cards) {\textbf{cards}\\id (PK)\\column\_id $\rightarrow$ board\_columns\\title, description\\sort\_order\\assignee\_id $\rightarrow$ users\\created\_at, updated\_at};
+  \node[tbl,below=1.2cm of users,fill=bleuclair] (ledger) {\textbf{card\_ledger}\\id (PK, n° de bloc)\\card\_id, board\_id\\action, actor, details\\created\_at\\prev\_hash, row\_hash};
+  \node[tbl,right=0.6cm of ledger,fill=bleuclair] (head) {\textbf{ledger\_head}\\id (PK)\\last\_hash};
+  \draw[lien] (boards) -- (users);
+  \draw[lien] (cols) -- (boards);
+  \draw[lien] (cards) -- (cols);
+  \draw[lien] (cards.west) to[out=180,in=-60] (users.south east);
+\end{tikzpicture}
+\caption{Modèle de données (les flèches sont les clés étrangères ; en bleu, l'historique)}
+\label{fig:mcd}
+\end{figure}
+
+Les quatre tables de l'application sont reliées par des clés étrangères. La table \texttt{card\_ledger}, elle, n'a volontairement \textbf{aucune clé étrangère} : l'historique d'une carte doit survivre à la suppression de la carte. La table \texttt{ledger\_checkpoint}, non représentée, mémorise jusqu'où est allée la dernière vérification réussie.
+
+\section{L'historique infalsifiable}
+\label{sec:historique}
+
+\subsection{Le principe : une chaîne de hachage}
+
+Chaque ligne de l'historique porte une empreinte (\texttt{row\_hash}) calculée avec SHA-256 à partir de ses propres données \textbf{et de l'empreinte de la ligne précédente} (\texttt{prev\_hash}). Les lignes forment ainsi une chaîne, comme les blocs d'une blockchain (figure~\ref{fig:chaine}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  bloc/.style={draw=bleu,fill=bleuclair,rounded corners,align=left,font=\scriptsize,minimum width=3.6cm,inner sep=5pt},
+  falsifie/.style={draw=rouge,fill=rouge!8,rounded corners,align=left,font=\scriptsize,minimum width=3.6cm,inner sep=5pt},
+  fleche/.style={-{Stealth},thick}]
+  \node[bloc] (b1) {\textbf{Bloc 1}\\CREATE par ali\\prev : (aucun)\\hash : \texttt{cbe39803\dots}};
+  \node[bloc,right=0.8cm of b1] (b2) {\textbf{Bloc 2}\\MOVE par sara\\prev : \texttt{cbe39803\dots}\\hash : \texttt{ea212364\dots}};
+  \node[bloc,right=0.8cm of b2] (b3) {\textbf{Bloc 3}\\CREATE par ali\\prev : \texttt{ea212364\dots}\\hash : \texttt{f09176a1\dots}};
+  \draw[fleche] (b1) -- (b2);
+  \draw[fleche] (b2) -- (b3);
+  \node[bloc,below=1cm of b1] (c1) {\textbf{Bloc 1}\\inchangé : correct};
+  \node[falsifie,right=0.8cm of c1] (c2) {\textbf{Bloc 2 modifié}\\MOVE par \textbf{hacker}\\hash recalculé $\neq$ stocké};
+  \node[falsifie,right=0.8cm of c2] (c3) {\textbf{Bloc 3}\\la chaîne n'est plus\\digne de confiance};
+  \draw[fleche] (c1) -- (c2);
+  \draw[fleche,rouge] (c2) -- (c3);
+\end{tikzpicture}
+\caption{La chaîne de hachage, intacte (en haut) puis falsifiée (en bas)}
+\label{fig:chaine}
+\end{figure}
+
+Si quelqu'un modifie une ligne, son empreinte recalculée ne correspond plus à celle qui est stockée. S'il recalcule aussi cette empreinte, c'est la ligne suivante qui ne pointe plus vers la bonne valeur. Toute falsification casse donc la chaîne à partir de la ligne touchée.
+
+\subsection{La réalisation dans MySQL}
+
+Oracle propose ce mécanisme nativement (section~\ref{sec:oracle}) ; MySQL ne l'a pas, nous l'avons donc construit dans le fichier \texttt{db/init/02-ledger.sql} avec cinq éléments :
+
+\begin{enumerate}
+  \item une \textbf{fonction} \texttt{ledger\_hash()}, seul endroit où la formule est écrite ;
+  \item un \textbf{trigger} \texttt{BEFORE INSERT} qui calcule \texttt{prev\_hash} et \texttt{row\_hash} : l'application ne calcule jamais d'empreinte elle-même ;
+  \item deux \textbf{triggers} \texttt{BEFORE UPDATE} et \texttt{BEFORE DELETE} qui refusent toute modification ;
+  \item la table \texttt{ledger\_head}, qui mémorise l'empreinte de la dernière ligne ;
+  \item la \textbf{procédure stockée} \texttt{verify\_card\_ledger}, qui recalcule la chaîne.
+\end{enumerate}
+
+\begin{lstlisting}[language=sql,caption={La fonction de hachage et le trigger d'insertion (extrait de \texttt{02-ledger.sql})}]
+CREATE FUNCTION ledger_hash(p_prev CHAR(64), p_card BIGINT, p_board BIGINT,
+    p_action VARCHAR(20), p_actor VARCHAR(50), p_details VARCHAR(4000),
+    p_created DATETIME(6)) RETURNS CHAR(64) DETERMINISTIC NO SQL
+BEGIN
+  RETURN SHA2(CONCAT_WS('|', IFNULL(p_prev, 'GENESIS'), p_card, p_board, p_action,
+              p_actor, IFNULL(p_details, ''),
+              DATE_FORMAT(p_created, '%Y-%m-%d %H:%i:%s.%f')), 256);
+END //
+
+CREATE TRIGGER card_ledger_before_insert BEFORE INSERT ON card_ledger
+FOR EACH ROW
+BEGIN
+  DECLARE v_prev CHAR(64) DEFAULT NULL;
+  -- verrou sur la tête : une deuxième insertion attend ici que la première soit validée
+  SELECT last_hash INTO v_prev FROM ledger_head WHERE id = 1 FOR UPDATE;
+  SET NEW.created_at = IFNULL(NEW.created_at, NOW(6));
+  SET NEW.prev_hash  = v_prev;
+  SET NEW.row_hash   = ledger_hash(v_prev, NEW.card_id, NEW.board_id, NEW.action,
+                                   NEW.actor, NEW.details, NEW.created_at);
+  UPDATE ledger_head SET last_hash = NEW.row_hash WHERE id = 1;
+END //
+\end{lstlisting}
+
+\subsection{Deux difficultés rencontrées}
+
+\paragraph{Lire la table dans son propre trigger.} Notre première version lisait la dernière ligne de \texttt{card\_ledger} avec \texttt{SELECT \dots{} FOR UPDATE} dans le trigger de cette même table. MySQL l'a refusé (erreur 1442 : « Can't update table in stored function/trigger because it is already used by statement »). La table \texttt{ledger\_head} résout le problème et apporte deux bénéfices : son verrou empêche deux insertions simultanées de créer deux branches dans la chaîne, et elle permet de détecter la suppression de la \emph{dernière} ligne, que la seule comparaison des lignes entre elles ne verrait pas.
+
+\paragraph{Les privilèges hérités d'un rôle.} La procédure de vérification était accordée au backend à travers un rôle. Le driver Java a alors échoué (« Parameter number 2 is not an OUT parameter ») : MySQL cache les paramètres d'une procédure aux comptes qui n'ont le droit \texttt{EXECUTE} que par un rôle, et Connector/J en a besoin pour l'appeler. Nous avons donc accordé ce droit aussi directement au compte, avec un commentaire qui explique pourquoi.
+
+\subsection{La vérification}
+
+La procédure \texttt{verify\_card\_ledger(full, verified, first\_bad)} recalcule l'empreinte de chaque ligne et compare chaque \texttt{prev\_hash} à l'empreinte de la ligne précédente, obtenue avec la fonction de fenêtrage \texttt{LAG()}. Elle renvoie le numéro de la première ligne falsifiée, ou \texttt{NULL} si tout est intact. Le mode rapide (\texttt{full = FALSE}), ajouté lors de l'optimisation (chapitre~\ref{chap:performances}), ne vérifie que les lignes ajoutées depuis la dernière vérification réussie.
+
+Nous l'avons testée en jouant le rôle d'un administrateur malveillant : supprimer le trigger qui interdit les modifications, puis modifier l'auteur du bloc~2.
+
+\begin{lstlisting}[language=sql,caption={Simulation d'une falsification par un administrateur}]
+DROP TRIGGER card_ledger_no_update;
+UPDATE card_ledger SET actor = 'hacker' WHERE id = 2;
+CALL verify_card_ledger(TRUE, @verified, @first_bad);
+SELECT @verified, @first_bad;      -- 1, 2 : seul le bloc 1 est sûr, falsification au bloc 2
+\end{lstlisting}
+
+Dans l'application, le bouton de vérification affiche alors « Tampering detected at block \#2 ».
+
+\section{Politique de sécurité}
+\label{sec:securite}
+
+\subsection{Principe : un compte par programme, avec le minimum de droits}
+
+Chaque programme se connecte avec son propre compte, qui reçoit ses droits par un \textbf{rôle} (fichier \texttt{db/init/03-security.sql}).
+
+\begin{table}[H]
+\centering
+\caption{Comptes, rôles et droits}
+\label{tab:comptes}
+\begin{tabularx}{\linewidth}{@{}llL@{}}
+\toprule
+\textbf{Compte} & \textbf{Utilisé par} & \textbf{Droits} \\
+\midrule
+\texttt{root} & administration, cluster & tous \\
+\texttt{kanban\_app} & backend & lecture et écriture sur les 4 tables de l'application ; \textbf{lecture et ajout seulement} sur \texttt{card\_ledger} ; exécution de la vérification \\
+\texttt{kanban\_report} & analyses & lecture seule sur la base \\
+\texttt{kanban\_backup} & sauvegardes & droits nécessaires à XtraBackup (\texttt{BACKUP\_ADMIN}, \texttt{RELOAD}, \texttt{PROCESS}, \texttt{LOCK TABLES}\dots) ; aucune modification des données \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=sql,caption={Le rôle et le compte du backend (extrait de \texttt{03-security.sql})}]
+CREATE ROLE kanban_app_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON kanban.cards TO kanban_app_role;
+-- (idem pour users, boards, board_columns)
+GRANT SELECT, INSERT ON kanban.card_ledger TO kanban_app_role;   -- jamais UPDATE ni DELETE
+
+CREATE USER 'kanban_app'@'%' IDENTIFIED BY '...'
+  DEFAULT ROLE kanban_app_role
+  REQUIRE SSL                                   -- connexions chiffrées uniquement
+  FAILED_LOGIN_ATTEMPTS 5 PASSWORD_LOCK_TIME 1; -- blocage 1 jour après 5 échecs
+\end{lstlisting}
+
+\subsection{Règles et tests}
+
+Chaque règle a été vérifiée sur le cluster (tableau~\ref{tab:tests-securite}).
+
+\begin{table}[H]
+\centering
+\caption{Règles de sécurité et résultat des tests}
+\label{tab:tests-securite}
+\begin{tabularx}{\linewidth}{@{}lLL@{}}
+\toprule
+\textbf{Règle} & \textbf{Mise en œuvre} & \textbf{Test et résultat} \\
+\midrule
+Chiffrement obligatoire & \texttt{REQUIRE SSL} & connexion avec \texttt{--ssl-mode=DISABLED} refusée (erreur 2061) \\
+Mots de passe robustes & composant \texttt{validate\_password}, politique MEDIUM, 10 caractères & \texttt{CREATE USER \dots{} 'abc123'} refusé (erreur 1819) \\
+Force brute & \texttt{FAILED\_LOGIN\_ATTEMPTS 5} & 6\textsuperscript{e} mauvais mot de passe : compte bloqué (erreur 3955) \\
+Moindre privilège & rôles & \texttt{DELETE} par \texttt{kanban\_report} refusé (erreur 1142) \\
+Historique non modifiable & droits + triggers & \texttt{UPDATE} refusé pour l'application (erreur 1142) et pour root (erreur 1644) \\
+Surface réseau réduite & seuls les ports du router sont publiés & les 3 nœuds ne sont joignables que dans le réseau Docker \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Une règle à appliquer sur chaque nœud.} La longueur minimale des mots de passe, réglée d'abord avec \texttt{SET PERSIST} sur le premier nœud, valait 10 sur \texttt{mysql1} mais 8 sur les deux autres : ce réglage est écrit dans le fichier \texttt{mysqld-auto.cnf}, que le clonage d'un nœud ne copie pas. Nous l'avons donc déplacé dans les options de démarrage communes aux trois nœuds.
+
+\aretenir{La sécurité repose sur plusieurs couches indépendantes : chiffrement, mots de passe robustes, comptes séparés avec le minimum de droits, triggers, et réseau fermé. Si l'une cède, les autres protègent encore les données.}

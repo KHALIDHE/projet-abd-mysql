@@ -1,0 +1,11 @@
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+\markboth{Conclusion générale}{}
+
+Ce projet nous a permis d'étudier MySQL 8.4 de bout en bout : sa place sur le marché, son architecture, sa comparaison avec Oracle et le cloud, puis sa mise en œuvre au service d'une vraie application.
+
+La question de départ était de savoir si MySQL, dans sa version libre, permet de construire une base sûre, hautement disponible, sauvegardée et performante. Nos résultats répondent oui : un cluster de trois nœuds qui bascule en 0,3~seconde sans perdre d'écriture confirmée, une politique de sécurité par rôles avec chiffrement obligatoire, des sauvegardes à chaud, à froid et incrémentales restaurées et vérifiées, et des optimisations mesurées. Ce qu'Oracle offre nativement, comme les tables blockchain, peut se construire avec des triggers et des procédures stockées, au prix d'un effort de conception.
+
+Le projet nous a aussi appris les réalités de l'administration : un fichier de configuration ignoré pour des raisons de sécurité, un réglage qui ne se propage pas d'un nœud à l'autre, un index qui ralentit au lieu d'accélérer, des privilèges hérités d'un rôle qui ne suffisent pas à un driver. Chacun de ces problèmes a été diagnostiqué, corrigé et documenté.
+
+\paragraph{Perspectives.} Plusieurs prolongements sont possibles : déployer les trois nœuds sur trois machines distinctes, superviser le cluster avec Prometheus et Grafana, automatiser le déploiement avec Terraform ou Ansible, et réaliser une restauration complète du cluster à partir d'une sauvegarde.

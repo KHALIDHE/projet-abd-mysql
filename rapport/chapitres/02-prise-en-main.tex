@@ -1,0 +1,280 @@
+\chapter{Prise en main}
+\label{chap:prise-en-main}
+
+Avant de construire un cluster, nous avons pris MySQL en main sur une \textbf{instance unique}, séparée du reste du projet (dossier \texttt{getting-started/}). Ce chapitre décrit son démarrage, les façons de s'y connecter, la manipulation des données et les fonctionnalités propres à MySQL, chacune avec un test.
+
+\section{Démarrage d'une instance unique}
+
+\subsection{Lancement}
+
+L'instance est décrite dans un fichier Docker Compose qui utilise l'image officielle \texttt{mysql:8.4} :
+
+\begin{lstlisting}[language=yaml,caption={Instance unique (\texttt{getting-started/docker-compose.yml}, extrait)}]
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: mysql-single
+    environment:
+      MYSQL_ROOT_PASSWORD: Root123!
+    ports:
+      - "3306:3306"
+    volumes:
+      - single-data:/var/lib/mysql      # les données survivent aux redémarrages
+      - ./sql:/sql:ro                   # les scripts du tutoriel
+\end{lstlisting}
+
+\begin{lstlisting}[language=bash,caption={Démarrer l'instance et suivre son journal}]
+docker compose up -d
+docker logs mysql-single
+\end{lstlisting}
+
+\subsection{Les étapes du premier démarrage}
+
+Le journal montre ce que fait le script d'entrée de l'image au premier démarrage (tableau~\ref{tab:demarrage}). Les démarrages suivants sautent les étapes 2 à 4, puisque le dossier de données existe déjà.
+
+\begin{table}[H]
+\centering
+\caption{Les étapes du premier démarrage, lues dans le journal}
+\label{tab:demarrage}
+\begin{tabularx}{\linewidth}{@{}lLl@{}}
+\toprule
+& \textbf{Étape} & \textbf{Ligne du journal} \\
+\midrule
+1 & Passer de \texttt{root} à l'utilisateur système \texttt{mysql} & \texttt{Switching to dedicated user} \\
+2 & Créer les tables système et les fichiers de données & \texttt{Initializing database files} \\
+3 & Démarrer un serveur temporaire \textbf{sans réseau} (port~0), définir le mot de passe root, exécuter les scripts d'initialisation & \texttt{Starting temporary server} \\
+4 & Arrêter ce serveur temporaire & \texttt{Temporary server stopped} \\
+5 & Démarrer le vrai serveur & \texttt{ready for connections \dots{} port: 3306} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le serveur temporaire sans réseau est un détail important : pendant l'initialisation, aucun client ne peut se connecter à une base à moitié prête. Nous nous en sommes servis plus tard pour le cluster (section~\ref{sec:cluster-compose}) : le test de santé passe par le réseau (\texttt{127.0.0.1}) et ne réussit donc qu'une fois le vrai serveur démarré.
+
+\subsection{Ce que l'on observe une fois démarré}
+
+\begin{lstlisting}[language=sql,caption={Principaux paramètres du serveur}]
+SELECT @@version, @@datadir, @@port, @@socket,
+       @@innodb_buffer_pool_size / 1024 / 1024 AS buffer_pool_mb,
+       @@max_connections, @@log_bin,
+       @@innodb_redo_log_capacity / 1024 / 1024 AS redo_mb;
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Paramètres par défaut observés sur notre instance}
+\label{tab:parametres}
+\begin{tabularx}{\linewidth}{@{}llL@{}}
+\toprule
+\textbf{Paramètre} & \textbf{Valeur} & \textbf{Signification} \\
+\midrule
+\texttt{version} & 8.4.13 & version LTS \\
+\texttt{datadir} & \texttt{/var/lib/mysql/} & emplacement des fichiers de données \\
+\texttt{port} & 3306 & port TCP par défaut \\
+\texttt{socket} & \texttt{/var/run/mysqld/mysqld.sock} & connexion locale sans réseau \\
+\texttt{innodb\_buffer\_pool\_size} & 128 Mo & cache mémoire des données et des index \\
+\texttt{max\_connections} & 151 & clients simultanés \\
+\texttt{log\_bin} & ON & journal binaire, utile à la réplication \\
+\texttt{innodb\_redo\_log\_capacity} & 100 Mo & taille du redo log \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le processus est unique : \texttt{cat /proc/1/cmdline} dans le conteneur affiche \texttt{mysqld}. Ses threads sont visibles dans \texttt{performance\_schema.threads}, et ses fichiers dans \texttt{/var/lib/mysql}, comme décrit à la section~\ref{sec:architecture}.
+
+\section{Connexion à la base}
+
+\subsection{Depuis le terminal}
+
+Le client en ligne de commande \texttt{mysql} est le moyen le plus direct :
+
+\begin{lstlisting}[language=bash,caption={Connexion avec le client mysql}]
+# depuis le conteneur, par le socket local
+docker exec -it mysql-single mysql -uroot -p
+# depuis une autre machine, par le réseau, chiffrement obligatoire
+mysql -h localhost -P 3306 -u root -p --ssl-mode=REQUIRED
+\end{lstlisting}
+
+Les options principales sont \texttt{-u} (utilisateur), \texttt{-p} (mot de passe), \texttt{-h} et \texttt{-P} (hôte et port ; sans \texttt{-h}, le client utilise le socket local), \texttt{--ssl-mode} (exigence de chiffrement) et \texttt{-e} (exécuter une instruction puis quitter). Des clients graphiques comme MySQL Workbench ou DBeaver utilisent les mêmes paramètres.
+
+\subsection{Depuis un programme : le driver Python}
+
+Le cahier des charges cite \texttt{psycopg2}, le driver PostgreSQL pour Python. Son équivalent pour MySQL est \textbf{mysql-connector-python}, le driver officiel. Notre script \texttt{connect.py} montre les usages essentiels :
+
+\begin{lstlisting}[language=Python,caption={Connexion, requête paramétrée et transaction (\texttt{connect.py}, extrait)}]
+CONFIG = {
+    "host": "mysql", "port": 3306,          # où est le serveur
+    "user": "root", "password": "Root123!",
+    "database": "tutorial",
+    "autocommit": True,                     # chaque instruction est validée seule
+}
+conn = mysql.connector.connect(**CONFIG)
+cur = conn.cursor(dictionary=True)
+
+# Requête paramétrée : la valeur est envoyée à part, jamais exécutée comme du SQL
+cur.execute("SELECT c.title FROM cards c JOIN board_columns bc ON bc.id = c.column_id "
+            "WHERE bc.board_id = %s", (1,))
+
+# Transaction : plusieurs changements validés ensemble, ou annulés ensemble
+conn.start_transaction()
+cur.execute("INSERT INTO cards (column_id, title, sort_order) VALUES (%s, %s, %s)", (1, "Temp", 99))
+conn.rollback()
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Résultat de l'exécution de \texttt{connect.py}}]
+== Server ==
+  version  8.4.13
+  charset  utf8mb4
+  TLS      TLS_AES_128_GCM_SHA256
+== Transaction with rollback ==
+  cards before=4, inside the transaction=5, after rollback=4
+== Error handling ==
+  error 1062 (ER_DUP_ENTRY): Duplicate entry 'ali' for key 'users.username'
+== Connection pool ==
+  request 1 served by MySQL connection id 37
+  request 2 served by MySQL connection id 38
+  request 3 served by MySQL connection id 39
+  request 4 served by MySQL connection id 37
+\end{lstlisting}
+
+Trois points méritent l'attention :
+\begin{itemize}
+  \item la connexion est \textbf{chiffrée par défaut} (TLS~1.3) : MySQL 8 génère ses certificats au premier démarrage ;
+  \item par défaut, ce driver désactive l'\emph{autocommit} : chaque instruction ouvre une transaction implicite. Nous l'avons découvert quand \texttt{start\_transaction()} a échoué avec « Transaction already in progress », d'où le réglage \texttt{"autocommit": True} ;
+  \item le \textbf{pool de connexions} réutilise les connexions ouvertes (les identifiants 37, 38, 39 reviennent), ce qu'un backend fait en permanence.
+\end{itemize}
+
+\subsection{Depuis Java : JDBC}
+
+Notre backend Spring Boot utilise le driver JDBC officiel, \textbf{Connector/J}, avec une simple URL. Le pool de connexions HikariCP et l'ORM Hibernate s'appuient dessus :
+
+\begin{lstlisting}[caption={Connexion du backend (\texttt{application.properties}, extrait)}]
+spring.datasource.url=jdbc:mysql://localhost:6446/kanban?rewriteBatchedStatements=true
+spring.datasource.username=kanban_app
+\end{lstlisting}
+
+Le port 6446 est celui de MySQL Router, présenté au chapitre~\ref{chap:ha}.
+
+\section{Manipulation des données}
+
+Cinq scripts SQL, exécutés dans l'ordre, couvrent la manipulation des données (tableau~\ref{tab:scripts}).
+
+\begin{table}[H]
+\centering
+\caption{Les scripts SQL de prise en main}
+\label{tab:scripts}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Script} & \textbf{Contenu} \\
+\midrule
+\texttt{01-create.sql} & base \texttt{utf8mb4} et 4 tables avec clés primaires et étrangères \\
+\texttt{02-crud.sql} & INSERT, SELECT, UPDATE, DELETE en cascade, transaction annulée \\
+\texttt{03-joins.sql} & jointures internes et externes, agrégats, sous-requête \\
+\texttt{04-data-types.sql} & toutes les familles de types et le mode strict \\
+\texttt{05-features.sql} & fonctionnalités propres à MySQL 8, chacune avec un test \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Création des tables}
+
+Le schéma reprend en petit celui de notre application : des utilisateurs, des tableaux, des colonnes et des cartes. Les clés étrangères garantissent la cohérence : supprimer un tableau supprime ses colonnes et ses cartes (\texttt{ON DELETE CASCADE}), et supprimer un utilisateur désassigne ses cartes (\texttt{ON DELETE SET NULL}).
+
+\begin{lstlisting}[language=sql,caption={Table des cartes (\texttt{01-create.sql}, extrait)}]
+CREATE TABLE cards (
+  id          INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  column_id   INT          NOT NULL,
+  title       VARCHAR(200) NOT NULL,
+  sort_order  INT          NOT NULL,
+  assignee_id INT,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_cards_column   FOREIGN KEY (column_id)   REFERENCES board_columns (id) ON DELETE CASCADE,
+  CONSTRAINT fk_cards_assignee FOREIGN KEY (assignee_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE = InnoDB;
+\end{lstlisting}
+
+\subsection{Jointures}
+
+Le cahier des charges recommande trois tables et des jointures. Cette requête joint quatre tables pour compter les cartes de chaque colonne de chaque tableau ; la jointure externe (\texttt{LEFT JOIN}) garde les colonnes vides :
+
+\begin{lstlisting}[language=sql,caption={Jointure sur quatre tables avec agrégat}]
+SELECT b.name AS board, bc.name AS column_name, COUNT(c.id) AS cards
+FROM boards b
+JOIN board_columns bc ON bc.board_id = b.id
+LEFT JOIN cards c     ON c.column_id = bc.id
+GROUP BY b.id, bc.id
+ORDER BY b.name, bc.sort_order;
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Résultat}]
++---------------+-------------+-------+
+| board         | column_name | cards |
++---------------+-------------+-------+
+| Final project | To Do       |     1 |
+| Final project | In Progress |     2 |
+| Final project | Done        |     1 |
++---------------+-------------+-------+
+\end{lstlisting}
+
+\subsection{Types de données et mode strict}
+
+MySQL propose des types pour chaque besoin (tableau~\ref{tab:types}). Une table de démonstration contient un exemple de chacun.
+
+\begin{table}[H]
+\centering
+\caption{Les familles de types de MySQL}
+\label{tab:types}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Famille} & \textbf{Types} \\
+\midrule
+Entiers & \texttt{TINYINT}, \texttt{SMALLINT}, \texttt{INT}, \texttt{BIGINT} (signés ou \texttt{UNSIGNED}), \texttt{BOOLEAN}, \texttt{BIT} \\
+Décimaux & \texttt{DECIMAL(p,s)} exact (montants), \texttt{FLOAT} et \texttt{DOUBLE} approchés \\
+Texte & \texttt{CHAR}, \texttt{VARCHAR}, \texttt{TEXT}, \texttt{ENUM}, \texttt{SET}, \texttt{BINARY}, \texttt{BLOB} \\
+Dates & \texttt{DATE}, \texttt{TIME}, \texttt{DATETIME(6)} (microsecondes), \texttt{TIMESTAMP} (stocké en UTC), \texttt{YEAR} \\
+Structurés & \texttt{JSON} validé, types spatiaux (\texttt{POINT}, \texttt{POLYGON}\dots) avec système de coordonnées \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Par défaut, MySQL 8 fonctionne en \textbf{mode strict} (\texttt{STRICT\_TRANS\_TABLES}) : une valeur invalide est refusée au lieu d'être modifiée en silence. Ainsi, insérer 300 dans un \texttt{TINYINT} provoque l'erreur 1264 « Out of range value », et un JSON mal formé l'erreur 3140.
+
+\section{Fonctionnalités propres à MySQL, avec tests}
+
+Le script \texttt{05-features.sql} teste les fonctionnalités qui distinguent MySQL 8 (tableau~\ref{tab:features}).
+
+\begin{table}[H]
+\centering
+\caption{Fonctionnalités testées et résultat observé}
+\label{tab:features}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Fonctionnalité} & \textbf{Test et résultat} \\
+\midrule
+JSON et colonne générée indexée & index sur le champ \texttt{\$.priority} d'un document JSON ; \texttt{EXPLAIN} montre \texttt{key = idx\_cards\_priority} \\
+DDL instantané & \texttt{ADD COLUMN \dots{} ALGORITHM = INSTANT} : seules les métadonnées changent \\
+Contraintes \texttt{CHECK} & \texttt{sort\_order = 0} refusé (erreur 3819) \\
+Fonctions de fenêtrage & \texttt{ROW\_NUMBER() OVER (PARTITION BY column\_id)} : position de chaque carte \\
+CTE récursive & génération des 7 prochains jours sans table \\
+Recherche plein texte & \texttt{MATCH(title) AGAINST('report slides')} : cartes classées par pertinence \\
+Index invisible & l'index rendu invisible, \texttt{EXPLAIN} passe à un parcours complet \\
+\texttt{EXPLAIN ANALYZE} & plan réel avec les temps de chaque étape \\
+Rôles & un rôle en lecture seule attribué à un utilisateur \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+L'exemple suivant illustre la combinaison du type JSON et d'une colonne générée : MySQL calcule la colonne \texttt{priority} à partir du document, et l'indexe comme une colonne ordinaire.
+
+\begin{lstlisting}[language=sql,caption={Indexer un champ d'un document JSON}]
+ALTER TABLE cards
+  ADD COLUMN meta JSON,
+  ADD COLUMN priority INT GENERATED ALWAYS AS (meta->>'$.priority') STORED,
+  ADD INDEX idx_cards_priority (priority);
+
+EXPLAIN SELECT title FROM cards WHERE priority = 1;   -- key: idx_cards_priority
+\end{lstlisting}
+
+Un test nous a aussi appris une limite : l'ajout instantané d'une colonne est refusé sur une table qui possède déjà un index plein texte (« InnoDB presently supports one FULLTEXT index creation at a time »). Nous avons donc placé ce test avant la création de l'index plein texte.
+
+Le projet principal ajoute d'autres fonctionnalités : les \textbf{triggers} et les \textbf{procédures stockées} de l'historique infalsifiable (chapitre~\ref{chap:solution}) et la \textbf{Group Replication} (chapitre~\ref{chap:ha}).

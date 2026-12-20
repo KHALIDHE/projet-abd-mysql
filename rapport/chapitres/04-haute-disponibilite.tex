@@ -1,0 +1,84 @@
+\chapter{Haute disponibilité : un cluster de trois nœuds}
+\label{chap:ha}
+
+\section{Principes de la Group Replication}
+
+La \textbf{Group Replication} garde les mêmes données sur plusieurs serveurs. Elle s'appuie sur une implémentation de l'algorithme distribué \textbf{Paxos} : une transaction n'est validée que si la majorité du groupe l'accepte~\cite{mysql-gr-fault}. Pour tolérer $f$ pannes, il faut $n = 2f + 1$ serveurs : avec trois nœuds, le groupe garde une majorité de deux et tolère \textbf{une} panne.
+
+En mode \textbf{single-primary}, un seul nœud (le primaire) accepte les écritures ; les autres sont des copies en lecture seule. Si le primaire tombe, un secondaire est élu automatiquement~\cite{mysql-gr}. La Group Replication ne redirige pas elle-même les clients : c'est le rôle de \textbf{MySQL Router}, qui suit les changements de primaire. L'ensemble Group Replication, MySQL Shell et MySQL Router forme l'\textbf{InnoDB Cluster}~\cite{mysql-innodb-cluster}.
+
+\section{Mise en place avec Docker Compose}
+\label{sec:cluster-compose}
+
+\begin{table}[H]
+\centering
+\caption{Les services du cluster}
+\begin{tabularx}{\linewidth}{@{}lL@{}}
+\toprule
+\textbf{Service} & \textbf{Rôle} \\
+\midrule
+\texttt{mysql1..3} & trois serveurs MySQL 8.4 ; seul \texttt{mysql1} exécute les scripts d'initialisation, les autres reçoivent les données par clonage \\
+\texttt{cluster-setup} & tâche ponctuelle (MySQL Shell, JavaScript) : crée le cluster, ou le redémarre après un arrêt complet \\
+\texttt{router} & MySQL Router : port 6446 en lecture-écriture (primaire), 6447 en lecture seule \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=yaml,caption={Un nœud du cluster (extrait de \texttt{docker-compose.yml})}]
+  mysql1:
+    image: mysql:8.4
+    hostname: mysql1
+    command: ["--server-id=1", "--report-host=mysql1", "--gtid-mode=ON",
+              "--enforce-gtid-consistency=ON",
+              "--loose-validate-password.policy=MEDIUM", "--loose-validate-password.length=10"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p..."]
+\end{lstlisting}
+
+Le script \texttt{setup-cluster.js} traite trois situations : premier démarrage (\texttt{dba.createCluster} puis ajout des deux autres nœuds par \textbf{clonage}), arrêt complet (\texttt{dba.rebootClusterFromCompleteOutage}) et nœud manquant (\texttt{rejoinInstance}).
+
+\paragraph{Difficultés rencontrées.}
+\begin{itemize}
+  \item Un fichier \texttt{my.cnf} monté depuis Windows est accessible en écriture à tous, et MySQL \textbf{ignore} un tel fichier pour des raisons de sécurité : les GTID restaient désactivés. Les options ont été passées en ligne de commande.
+  \item MySQL Shell sans adresse de départ cherchait un socket local inexistant ; il a fallu lui donner une URI.
+  \item Ajouter un nœud par rejeu des journaux était impossible (chaque nouveau nœud a son propre petit historique d'initialisation) : le \textbf{clonage} copie toutes les données du primaire, puis le nœud redémarre grâce à la politique \texttt{restart: unless-stopped}.
+\end{itemize}
+
+\section{Vérifier la connexion entre les nœuds}
+
+\begin{lstlisting}[language=sql,caption={État du groupe, sur n'importe quel nœud}]
+SELECT MEMBER_HOST, MEMBER_ROLE, MEMBER_STATE
+FROM performance_schema.replication_group_members;
+\end{lstlisting}
+\begin{lstlisting}[caption={Résultat}]
+mysql1   PRIMARY     ONLINE
+mysql2   SECONDARY   ONLINE
+mysql3   SECONDARY   ONLINE
+\end{lstlisting}
+
+MySQL Shell donne le même état avec un résumé : « Cluster is ONLINE and can tolerate up to ONE failure ». Après l'initialisation, les trois nœuds avaient les mêmes 6 tables, les mêmes comptes et les mêmes triggers, et les secondaires étaient bien en \texttt{super\_read\_only}.
+
+\section{Simulation de pannes}
+
+Le cahier des charges recommande un \textbf{client Python indépendant} qui insère en continu. Notre \texttt{inserter.py} envoie un \texttt{INSERT} toutes les 0,2~s via le router, note quel nœud l'a accepté, et compte les écritures perdues et la durée de chaque interruption.
+
+\begin{table}[H]
+\centering
+\caption{Résultats des simulations de panne}
+\label{tab:bascule}
+\begin{tabularx}{\linewidth}{@{}lLr@{}}
+\toprule
+\textbf{Événement} & \textbf{Ce qui se passe} & \textbf{Écritures perdues} \\
+\midrule
+Arrêt du primaire \texttt{mysql1} & \texttt{mysql2} élu primaire, écritures reprises après \textbf{0,3~s} & 1 \\
+Redémarrage de \texttt{mysql1} & il revient seul comme secondaire et rattrape son retard & 0 \\
+Arrêt des 3 nœuds & plus aucun primaire ; le redémarrage seul ne suffit pas (groupe hors ligne) & -- \\
+Reprise avec \texttt{cluster-setup} & \texttt{rebootClusterFromCompleteOutage}, écritures reprises & 389 pendant 78,5~s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Après ces tests, les trois nœuds contenaient exactement les mêmes 434 lignes, autant que d'écritures acceptées : \textbf{aucune écriture confirmée n'a été perdue}. Les écritures perdues sont uniquement celles envoyées pendant qu'aucun primaire n'existait. L'application elle-même a continué de fonctionner après la reprise (création de compte et vérification de l'historique).
+
+\aretenir{La perte d'un nœud est invisible ou presque (0,3~s). La perte du cluster entier demande une intervention, automatisée ici par \texttt{cluster-setup}. Notre cluster tourne sur une seule machine : il protège contre la panne d'un serveur MySQL, pas contre celle de l'ordinateur ; en production, les nœuds seraient sur trois machines distinctes.}

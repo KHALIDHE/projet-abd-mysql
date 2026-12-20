@@ -1,0 +1,15 @@
+\chapter{Commandes principales}
+
+\begin{lstlisting}[language=bash,caption={Lancer et vérifier le projet}]
+docker compose up -d --build                         # tout démarrer
+docker exec -i kanban-mysql1 mysqlsh --js --no-wizard \
+  --uri root:...@mysql1:3306 < cluster/status.js     # état du cluster
+docker compose run --rm failover-test                # test de bascule
+docker compose run --rm seed                         # données Faker + mesures
+docker compose exec backup backup full               # sauvegarde complète
+docker compose exec backup backup restore-test hot   # test de restauration
+\end{lstlisting}
+
+\chapter{Dépôt du projet}
+
+Le code complet, les scripts SQL et la documentation se trouvent dans le dépôt Git du projet (\texttt{projet-abd-mysql}). Chaque dossier contient un fichier \texttt{README.md} en français : \texttt{cluster/}, \texttt{backup/}, \texttt{seed/}, \texttt{getting-started/} et \texttt{oracle-demo/}.

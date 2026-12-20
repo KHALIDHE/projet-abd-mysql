@@ -1,0 +1,56 @@
+\chapter{Sauvegarde et restauration}
+\label{chap:sauvegardes}
+
+\section{Les trois types de sauvegarde}
+
+\begin{table}[H]
+\centering
+\caption{Types de sauvegarde mis en place}
+\begin{tabularx}{\linewidth}{@{}lLll@{}}
+\toprule
+\textbf{Type} & \textbf{Principe} & \textbf{Arrêt ?} & \textbf{Fréquence} \\
+\midrule
+Complète à chaud & Percona XtraBackup copie les fichiers pendant que MySQL tourne, plus le redo log écrit pendant la copie & non & quotidienne \\
+Incrémentale & seules les pages modifiées depuis la sauvegarde précédente, repérées par leur \textbf{LSN} & non & horaire \\
+À froid & arrêt de \texttt{mysql3}, archive \texttt{tar} de ses fichiers, redémarrage & \texttt{mysql3} seulement & hebdomadaire \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Percona XtraBackup~\cite{xtrabackup} remplace l'outil payant MySQL Enterprise Backup. Les sauvegardes sont prises sur \texttt{mysql3}, normalement secondaire, pour ne pas charger le primaire ; la sauvegarde à froid est sautée si \texttt{mysql3} est devenu primaire. Grâce au cluster, la sauvegarde à froid ne provoque \textbf{aucune interruption} : les deux autres nœuds continuent, et \texttt{mysql3} rattrape son retard au redémarrage.
+
+\section{Stockage dans MinIO}
+
+Les sauvegardes partent directement dans un bucket MinIO~\cite{minio}, compatible S3, sans être écrites sur le disque du conteneur :
+
+\begin{lstlisting}[language=bash,caption={Sauvegarde complète à chaud, en flux (extrait)}]
+xtrabackup --backup --host=mysql3 --user=kanban_backup ... \
+  --stream=xbstream --extra-lsndir=/state/new \
+  | gzip | mc pipe store/kanban-backups/hot/chain-<date>/00-full-<date>.xbstream.gz
+\end{lstlisting}
+
+Les images officielles de MinIO n'étant plus publiées sur Docker Hub, nous avons utilisé l'image maintenue par Chainguard. Un planificateur écrit en shell déclenche les sauvegardes selon des intervalles réglables et supprime celles de plus de 7~jours. Le service utilise le compte limité \texttt{kanban\_backup}.
+
+\section{Restauration et tests}
+
+La commande \texttt{restore-test} prouve qu'une sauvegarde est utilisable : elle la télécharge, applique la sauvegarde complète puis chaque incrémentale dans l'ordre (\texttt{xtrabackup --prepare --apply-log-only}), démarre un MySQL temporaire \textbf{sans réseau} sur les fichiers restaurés, compte les lignes et exécute la vérification de l'historique.
+
+\begin{table}[H]
+\centering
+\caption{Test de restauration}
+\begin{tabularx}{\linewidth}{@{}Lrrr@{}}
+\toprule
+\textbf{Étape} & \textbf{users} & \textbf{cards} & \textbf{historique} \\
+\midrule
+Sauvegarde complète à chaud et à froid & 1 & 0 & 0 \\
+Données ajoutées, incrémentale n°1 & 2 & 1 & 1 \\
+Une ligne d'historique de plus, incrémentale n°2 & 2 & 1 & 2 \\
+\textbf{Restauration de la chaîne} (complète + 2 incrémentales) & \textbf{2} & \textbf{1} & \textbf{2}, vérifiées \\
+\textbf{Restauration à froid} & \textbf{1} & \textbf{0} & \textbf{0} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Tailles observées : complète 4,2~Mio, incrémentales 146~Kio et 18~Kio, à froid 5,0~Mio. Avec les données Faker (240\,000 lignes d'historique), la sauvegarde complète compressée fait 57~Mio, et sa restauration retrouve et vérifie toutes les lignes.
+
+\paragraph{Difficulté rencontrée.} L'image de Percona déclare \texttt{/backup} comme volume Docker : nos scripts, copiés à cet endroit, gardaient leur ancienne version d'une construction à l'autre. Ils ont été déplacés dans \texttt{/opt/kanban-backup}.
