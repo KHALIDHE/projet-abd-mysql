@@ -1,0 +1,9 @@
+# Unix line endings everywhere (scripts run inside Linux containers),
+# even when the project is cloned on Windows.
+* text=auto eol=lf
+# Windows batch files need Windows line endings
+*.cmd text eol=crlf
+# Binary files
+*.png binary
+*.jpg binary
+*.pdf binary

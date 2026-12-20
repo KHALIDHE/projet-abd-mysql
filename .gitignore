@@ -1,0 +1,17 @@
+# Build output
+backend/target/
+frontend/dist/
+
+# Dependencies
+frontend/node_modules/
+
+# Local settings
+.env
+.env.local
+*.log
+
+# Editors
+.idea/
+.vscode/
+*.iml
+.DS_Store

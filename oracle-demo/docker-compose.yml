@@ -1,0 +1,26 @@
+# Oracle comparison demo (for the "Comparaison avec Oracle" chapter).
+# Shows Oracle's native BLOCKCHAIN TABLE, which MySQL does not have.
+#   cd oracle-demo
+#   docker compose up -d
+#   docker exec -it kanban-oracle-demo sqlplus kanban/Kanban123@//localhost:1521/FREEPDB1
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: kanban-oracle-demo
+    ports:
+      - "1521:1521"
+    environment:
+      ORACLE_PASSWORD: Kanban123
+      APP_USER: kanban
+      APP_USER_PASSWORD: Kanban123
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+      - ./init:/container-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  oracle-data:
